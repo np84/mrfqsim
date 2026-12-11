@@ -1,0 +1,17 @@
+\begin{table}[t]
+\centering
+{\small\begin{tabular}{@{}rlcccccc@{}}
+\toprule
+$N$ & result & $r$ & $t$ & $2n$ & $Q$ & width & $\max|\Delta\text{amp}|$\\
+\midrule
+$15$ & $3\times5$ & $4$ & $8$ & $8$ & $12$ & $24$ & $6{\times}10^{-16}$\\
+$21$ & $3\times7$ & $6$ & $6$ & $10$ & $11$ & $23$ & $1{\times}10^{-15}$\\
+$35$ & $5\times7$ & $12$ & $6$ & $12$ & $12$ & $25$ & $2{\times}10^{-15}$\\
+$51$ & $3\times17$ & $8$ & $6$ & $12$ & $12$ & $25$ & $2{\times}10^{-15}$\\
+\midrule
+\multicolumn{8}{@{}l}{\emph{full-resolution} ($t{=}2n$) width: $Q{=}12{:}\,24$, $Q{=}15{:}\,37$, $Q{=}18{:}\,43$}\\
+\bottomrule
+\end{tabular}}
+\caption{Uncompiled Shor through the four positive MRFs. The contracted register uses $t\le2n$ counting qubits ($Q=t+n$ total); width is the positive-MRF elimination width (contraction cost $2^{\text{width}}$); $\max|\Delta\text{amp}|$ is the worst amplitude deviation from the state vector. The factorisation is exact for every case; the width grows with $Q$, walling off exact contraction near $20$ qubits.}
+\label{tab:shor}
+\end{table}

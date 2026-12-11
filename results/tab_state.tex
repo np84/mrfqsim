@@ -1,0 +1,17 @@
+\begin{table}[t]
+\centering
+{\setlength{\tabcolsep}{2.8pt}\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Method} & Bell & GHZ$_3$ & $HSH$ & QFT$_3$ & $R_xR_yC_zT$ \\
+\midrule
+MRF-Exact & 1.000 & 1.000 & 1.000 & -- & 1.000 \\
+MRF-JT & 1.000 & 1.000 & 1.000 & 1.000 & 1.000 \\
+MRF-SQM & 1.000 & 1.000 & 1.000$^{\dagger}$ & 0.999$^{\dagger}$ & 1.000$^{\dagger}$ \\
+MRF-Gibbs & 1.000 & 0.500 & 0.500 & 0.375 & 0.882 \\
+MRF-AIS & 0.998 & 0.995 & 0.998 & 0.711 & 0.905 \\
+\bottomrule
+\end{tabular}}
+\caption{State fidelity $|\langle\psi|\hat\psi\rangle|^2$ of the reconstructed output state on the textbook circuits: the four-MRF method returns the full complex amplitude (phase included), not just $|\,\cdot\,|^2$. Exact inference is machine-precise and junction-tree (JT) inference accurate to $10^{-10}$; ``--'' marks circuits whose treewidth makes full enumeration infeasible (the QFT's all-to-all phase couplings), where JT stays fast and accurate. AIS (clique-block kernel) is accurate except on the QFT; single-site Gibbs is trapped by the hard parity constraints (collapsing toward $0.5$ on GHZ). SQM is our constraint-aware stochastic quadrature, which integrates the hard constraints directly; $\dagger$ marks the circuits with non-real amplitudes, where the $\mathrm{GF}(2)$ constraints only approximate the feasible set, so it recovers the state direction ($F\approx1$) but the absolute amplitudes carry a common scale bias (App.~\ref{app:csqm}). Maximal unnormalized amplitude errors: exact $0$, JT ${\le}1.2\times10^{-10}$, AIS $0.06$--$0.67$, SQM ${<}10^{-12}$ to $0.51$ ($\dagger$).}
+\label{tab:state}
+\end{table}

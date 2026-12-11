@@ -1,0 +1,15 @@
+\begin{table}[t]
+\centering
+{\setlength{\tabcolsep}{4pt}\small
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+Circuit & QUBO $D$ & nnz & $\gamma$ & $\rho$ & $F$ \\
+\midrule
+Bell & 404 & 59{,}614 & 1.00 & 1.50/2.00 & 0.900 \\
+$HSH$ & 244 & 16{,}398 & 1.41 & 1.50/2.00 & 0.900 \\
+GHZ$_3$ & 692 & 155{,}246 & 1.00 & 1.00/1.00 & 1.000 \\
+\bottomrule
+\end{tabular}}
+\caption{The QUBO/WISH pipeline (Sec.~\ref{sec:qubo}) on textbook circuits. Each of the four positive MRFs becomes a QUBO of $D$ binary variables with nnz nonzero couplings (shown for $\Z_R^{+}$; the other three match). WISH estimates every partition function within the symmetric factor $\rho=\max(\hat\Z/\Z,\Z/\hat\Z)$ listed (median/max over the four models and all outputs with $\Z>10^{-9}$), far inside its $16\times$ guarantee, and the reconstructed state fidelity follows the partition-function error through the $\varepsilon\gamma$ band of Theorem~\ref{thm:err}. A quantum annealer would supply the MAP oracle by minimizing the QUBO; here an exact enumeration oracle over the $\le\!24$ underlying MRF variables isolates WISH's statistical guarantee.}
+\label{tab:wish}
+\end{table}

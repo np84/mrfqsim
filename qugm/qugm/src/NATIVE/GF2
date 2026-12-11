@@ -1,0 +1,105 @@
+#ifndef __C_GF2__
+#define __C_GF2__
+
+// GF(2) linear constraints  A x = b  for constraint-aware SQM.
+//
+// Native port of qugm.constrained_sqm's GF(2) machinery (gf2_rref / logcount /
+// sample). A constraint set { sum_{v in row} x_v = b }  over n BINARY variables
+// has the affine solution set F as feasible region; |F| = 2^(n - rank) and a
+// uniform draw from F is "pick the free coordinates, back-substitute pivots".
+// This is the closed-form-integrable case that lets SDCC restrict its moment
+// sums to F instead of emulating the forbidden region by a penalty clamp.
+//
+// Rows are stored as bit-vectors (W = ceil(n/64) 64-bit words); the class is
+// reduced to RREF at construction so feasibility, rank, the free variables and
+// completion are all O(rank * W) afterwards.
+
+#include <vector>
+#include <cstdint>
+
+namespace NATIVE {
+
+	template <class idx_t>
+	class GF2 {
+		private:
+			idx_t n;       // number of binary variables
+			idx_t W;       // 64-bit words per row
+			bool  ok;      // feasible?
+			std::vector<std::vector<uint64_t>> piv_rows; // RREF pivot rows
+			std::vector<int>   piv_b;                    // their RHS bits
+			std::vector<idx_t> pivots;                   // pivot column per row
+			std::vector<idx_t> freev;                    // free columns
+
+			static inline bool getbit(const std::vector<uint64_t>& r, idx_t c){
+				return (r[c >> 6] >> (c & 63)) & 1ULL;
+			}
+			static inline void xoreq(std::vector<uint64_t>& a, const std::vector<uint64_t>& b){
+				for(size_t i=0;i<a.size();++i) a[i] ^= b[i];
+			}
+			static inline bool iszero(const std::vector<uint64_t>& r){
+				for(uint64_t x : r) if(x) return false;
+				return true;
+			}
+			inline idx_t lowbit(const std::vector<uint64_t>& r) const {
+				for(idx_t i=0;i<W;++i)
+					if(r[i]) return i*64 + (idx_t)__builtin_ctzll(r[i]);
+				return (idx_t)-1;
+			}
+
+		public:
+			// mat: m x (n+1) row-major; columns 0..n-1 are the GF(2) coefficients
+			// (0/1) of variable v, column n is the parity b (0/1).
+			GF2(const idx_t* mat, idx_t m, idx_t _n) : n(_n), ok(true) {
+				W = (n + 63) / 64;
+				for(idx_t i=0;i<m;++i){
+					std::vector<uint64_t> r(W,0ULL);
+					for(idx_t v=0;v<n;++v)
+						if(mat[i*(n+1)+v] & 1) r[v>>6] |= (1ULL << (v&63));
+					int bit = (int)(mat[i*(n+1)+n] & 1);
+					// eliminate against existing pivots
+					for(size_t p=0;p<piv_rows.size();++p)
+						if(getbit(r, pivots[p])){ xoreq(r, piv_rows[p]); bit ^= piv_b[p]; }
+					if(iszero(r)){
+						if(bit == 1){ ok = false; return; } // 0 = 1
+						continue;
+					}
+					idx_t lead = lowbit(r);
+					// back-eliminate this pivot out of previous rows (RREF)
+					for(size_t q=0;q<piv_rows.size();++q)
+						if(getbit(piv_rows[q], lead)){ xoreq(piv_rows[q], r); piv_b[q] ^= bit; }
+					piv_rows.push_back(r);
+					piv_b.push_back(bit);
+					pivots.push_back(lead);
+				}
+				std::vector<char> ispiv(n,0);
+				for(idx_t pc : pivots) ispiv[pc] = 1;
+				for(idx_t v=0;v<n;++v) if(!ispiv[v]) freev.push_back(v);
+			}
+
+			inline bool feasible()  const { return ok; }
+			inline idx_t rank()     const { return (idx_t)pivots.size(); }
+			inline idx_t log2count()const { return n - (idx_t)pivots.size(); } // log2|F|
+			inline const std::vector<idx_t>& free_vars() const { return freev; }
+
+			// Given the free variables already set in x[0..n-1] (each 0/1),
+			// fill the pivot variables so that x in F (back-substitution).
+			inline void complete(idx_t* x) const {
+				for(size_t p=0;p<piv_rows.size();++p){
+					const std::vector<uint64_t>& r = piv_rows[p];
+					const idx_t pc = pivots[p];
+					int acc = piv_b[p];
+					for(idx_t w=0; w<W; ++w){
+						uint64_t word = r[w];
+						if(w == (pc>>6)) word &= ~(1ULL << (pc&63)); // drop pivot col
+						while(word){
+							idx_t v = w*64 + (idx_t)__builtin_ctzll(word);
+							acc ^= (int)(x[v] & 1);
+							word &= word - 1;
+						}
+					}
+					x[pc] = (idx_t)acc;
+				}
+			}
+	};
+}
+#endif

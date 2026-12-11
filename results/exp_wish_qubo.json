@@ -1,0 +1,119 @@
+{
+  "Bell": {
+    "n": 2,
+    "free_vars": 15,
+    "heavy": false,
+    "qubo": {
+      "re_pos": {
+        "mrf_vars": 17,
+        "mrf_params": 404,
+        "qubo_vars": 404,
+        "qubo_nnz": 59614
+      },
+      "re_neg": {
+        "mrf_vars": 17,
+        "mrf_params": 404,
+        "qubo_vars": 404,
+        "qubo_nnz": 59614
+      },
+      "im_pos": {
+        "mrf_vars": 17,
+        "mrf_params": 404,
+        "qubo_vars": 404,
+        "qubo_nnz": 59614
+      },
+      "im_neg": {
+        "mrf_vars": 17,
+        "mrf_params": 404,
+        "qubo_vars": 404,
+        "qubo_nnz": 59614
+      }
+    },
+    "gamma_mean": 1.0,
+    "gamma_max": 1.0,
+    "time": 0.8352144710006542,
+    "F_state": 0.8999999999999999,
+    "amp_err_max": 0.7071067811865475,
+    "amp_err_mean": 0.17677669529663687,
+    "z_ratio_median": 1.5,
+    "z_ratio_max": 2.0
+  },
+  "H-S-H": {
+    "n": 1,
+    "free_vars": 15,
+    "heavy": false,
+    "qubo": {
+      "re_pos": {
+        "mrf_vars": 16,
+        "mrf_params": 244,
+        "qubo_vars": 244,
+        "qubo_nnz": 16398
+      },
+      "re_neg": {
+        "mrf_vars": 16,
+        "mrf_params": 244,
+        "qubo_vars": 244,
+        "qubo_nnz": 16398
+      },
+      "im_pos": {
+        "mrf_vars": 16,
+        "mrf_params": 244,
+        "qubo_vars": 244,
+        "qubo_nnz": 16398
+      },
+      "im_neg": {
+        "mrf_vars": 16,
+        "mrf_params": 244,
+        "qubo_vars": 244,
+        "qubo_nnz": 16398
+      }
+    },
+    "gamma_mean": 1.4142135623730951,
+    "gamma_max": 1.4142135623730951,
+    "time": 0.41688903600152116,
+    "F_state": 0.8999999999999999,
+    "amp_err_max": 0.4999999999999999,
+    "amp_err_mean": 0.4999999999999999,
+    "z_ratio_median": 1.5,
+    "z_ratio_max": 2.0
+  },
+  "GHZ-3": {
+    "n": 3,
+    "free_vars": 21,
+    "heavy": false,
+    "qubo": {
+      "re_pos": {
+        "mrf_vars": 24,
+        "mrf_params": 692,
+        "qubo_vars": 692,
+        "qubo_nnz": 155246
+      },
+      "re_neg": {
+        "mrf_vars": 24,
+        "mrf_params": 692,
+        "qubo_vars": 692,
+        "qubo_nnz": 155246
+      },
+      "im_pos": {
+        "mrf_vars": 24,
+        "mrf_params": 692,
+        "qubo_vars": 692,
+        "qubo_nnz": 155246
+      },
+      "im_neg": {
+        "mrf_vars": 24,
+        "mrf_params": 692,
+        "qubo_vars": 692,
+        "qubo_nnz": 155246
+      }
+    },
+    "gamma_mean": 1.0,
+    "gamma_max": 1.0,
+    "time": 215.02063344599446,
+    "F_state": 1.0000000000000004,
+    "amp_err_max": 2.978508377442805e-20,
+    "amp_err_mean": 1.6814140623848232e-20,
+    "z_ratio_median": 1.0,
+    "z_ratio_max": 1.0
+  }
+}

@@ -1,0 +1,194 @@
+#ifndef __C_MRF__
+#define __C_MRF__
+
+#include <NATIVE/GRAPH>
+#include <NATIVE/BP>
+#include <NATIVE/OPT>
+
+#include <cstring>
+#include <cstdlib>
+
+#include <Python.h>
+
+#include <numpy/random/bitgen.h>
+#include <numpy/random/distributions.h>
+
+#ifdef __DO_CHECKS__
+#include <stdexcept>
+#endif
+
+namespace NATIVE{
+
+	template <class idx_t, class val_t>
+	val_t entropy(val_t* P, const idx_t& n) {
+		val_t H = 0;
+// #pragma omp simd reduction(-:H)
+		for(idx_t i=0; i<n; ++i){
+			const val_t t = P[i] * log(P[i]);
+			H -= (t==t) ? t : (val_t)0;
+		}
+		return val_t(H);
+	}
+
+	template <class idx_t,class val_t>
+	void vertex_stats(val_t*& vstats, idx_t*& voff, const AbstractGraph<idx_t>* G, const idx_t* Y, const val_t* stats, const idx_t* woff) {
+		voff = new idx_t[G->vertices()+1];
+		voff[0] = 0;
+		for ( idx_t v=0; v<G->vertices(); ++v) {
+			voff[v+1] = voff[v] + Y[v];
+		}
+
+		vstats = new val_t[voff[G->vertices()]];
+
+		idx_t off = 0;
+		for ( idx_t v=0; v<G->vertices(); ++v) {
+			const idx_t _C = G->in_clique(v,0);
+
+			for ( idx_t x=0; x<Y[v]; ++x ) {
+				vstats[off++] = NATIVE::marginalize_single<idx_t,val_t>(v, _C, G, Y, stats+woff[_C], x);
+			}
+		}
+	}
+
+	template <class idx_t, class val_t>
+	class AbstractMRF : public Function<idx_t,val_t>{
+		protected:
+			using Function<idx_t,val_t>::d;
+
+			idx_t N;
+
+			const AbstractGraph<idx_t> *G;
+			const idx_t *Y;
+
+			val_t *emp;
+
+			InferenceAlgorithm<idx_t,val_t>* ENGINE;
+
+		public:
+
+			AbstractMRF(InferenceAlgorithm<idx_t,val_t>* E) : Function<idx_t,val_t>(E->wdim()), G(E->graph()), Y(E->getStateSpaces()), ENGINE(E){
+				emp = 0;
+				N   = 0;
+			}
+
+			virtual ~AbstractMRF(){}
+
+
+			virtual void set_empirical(val_t*& e, const idx_t& N = 0){
+				this->emp = e;
+				this->N   = N;
+			}
+
+			val_t* empirical() {
+				return this->emp;
+			}
+
+			idx_t ndata() const {
+				return N;
+			}
+
+			void set_engine(InferenceAlgorithm<idx_t,val_t>*& _E) {
+				ENGINE = _E;
+			}
+
+
+			virtual InferenceAlgorithm<idx_t,val_t>* engine(){
+				return ENGINE;
+			}
+
+
+			virtual val_t* current_point() override {
+				return ENGINE->getParameters();
+			}
+
+
+			size_t mem() const {
+				return sizeof(idx_t) + sizeof(val_t*) + sizeof(InferenceAlgorithm<idx_t,val_t>*) + Function<idx_t,val_t>::mem();
+			}
+	};
+
+
+
+	template <class idx_t, class val_t>
+	class MRF : public NATIVE::AbstractMRF<idx_t,val_t>{
+		protected:
+			using Function<idx_t,val_t>::d;
+			using Function<idx_t,val_t>::g;
+
+			using NATIVE::AbstractMRF<idx_t,val_t>::emp;
+			using NATIVE::AbstractMRF<idx_t,val_t>::G;
+			using NATIVE::AbstractMRF<idx_t,val_t>::Y;
+			using NATIVE::AbstractMRF<idx_t,val_t>::ENGINE;
+
+			bool* dim_lock = 0;
+
+		public:
+
+			MRF(InferenceAlgorithm<idx_t,val_t>* _ENGINE) : AbstractMRF<idx_t,val_t>(_ENGINE) {
+				this->lip = 2*G->num_cliques();
+				dim_lock = new bool[d];
+				std::memset(dim_lock,(bool)0,d*sizeof(bool));
+			}
+
+
+			virtual ~MRF(){
+				delete[] dim_lock;
+			}
+
+
+			virtual val_t eval() {
+				val_t dot = 0;
+				val_t A = 0;
+
+
+				for(idx_t i=0; i<d; ++i)
+					dot += ENGINE->weight(i) * emp[i];
+
+				A = ENGINE->A();
+
+				return -(dot - A);
+			}
+
+
+			virtual val_t* comp_gradient(PyObject* callback=0){
+				val_t _m = 0;
+				const idx_t tt = 0;
+				ENGINE->infer(tt,callback);
+#pragma omp parallel
+{
+				const long long NCL = (long long)G->num_cliques();   // signed for OpenMP
+#pragma omp for
+				for(long long i=0; i<NCL; ++i){
+					const idx_t YC = ENGINE->cliqueStateSpace(i);
+
+					for(idx_t x=0; x<YC; ++x){
+						val_t a=0,b=0;
+						ENGINE->clique_marginal(i,x,a,b);
+						const idx_t idx = ENGINE->weightOffset(i)+x;
+						const val_t val = -(emp[idx] - (a/b));
+						g[idx] = val * (1-dim_lock[idx]);
+					}
+				}
+								
+				_m = std::numeric_limits<val_t>::min();
+#pragma omp barrier
+#ifndef _MSC_VER
+#pragma omp for reduction (max:_m)
+#endif
+				for(idx_t i=0; i<this->dim(); ++i){
+					_m = std::max(_m, (val_t)fabs(g[i]));
+				}
+}
+
+				this->g_nrm = _m;
+				return g;
+			}
+
+			void set_dim_lock(bool* l) {
+				dim_lock = l;
+			}
+
+			virtual void prepare_weights() {};
+	};
+}
+#endif

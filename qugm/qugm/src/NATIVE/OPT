@@ -1,0 +1,106 @@
+#ifndef __C_OPT__
+#define __C_OPT__
+
+#include <exception>
+#include <stdexcept>
+
+#include <cassert>
+#include <cmath>
+#include <vector>
+#include <algorithm>
+#include <limits>
+#include <NATIVE/GRAPH>
+#include <Python.h>
+#include <numpy/arrayobject.h>
+#include <numpy/random/bitgen.h>
+#include <numpy/random/distributions.h>
+
+namespace NATIVE{
+
+	inline PyObject* payloadCall(PyObject* f, void* payload) {
+		PyObject* res = PyObject_CallFunction(f, "O", (PyObject*)payload);
+		if( res == NULL )
+			throw std::runtime_error( "regularization or proximal operator failed" );
+		return res;
+	}
+
+	// Absolute value that also compiles for unsigned val_t (e.g. the integer MRF
+	// optimizer): std::abs is ambiguous for unsigned types.
+	template <class T>
+	inline T abs_val(const T& x) {
+		if constexpr (std::is_unsigned<T>::value)
+			return x;
+		else
+			return x < 0 ? -x : x;
+	}
+
+
+	template <class idx_t, class val_t>
+	class Function{
+		protected:
+			idx_t d;
+			val_t lip   = 0;
+			val_t g_nrm = 0;
+
+		public:
+			val_t* g     = 0;
+
+			Function(const idx_t& _d) : d(_d){
+				g = new val_t[d];
+				for(idx_t i=0; i<d; ++i)
+					g[i] = 0;
+			}
+
+
+			~Function(){
+				if(g) delete[] (g);
+			}
+
+			virtual void prepare_weights() = 0;
+
+
+			virtual val_t* current_point() = 0;
+
+
+			virtual val_t eval() = 0;
+
+
+			idx_t dim() const {
+				return d;
+			}
+
+
+			virtual val_t* comp_gradient(PyObject* callback=0) = 0;
+
+			virtual val_t* get_gradient(){return g;};
+
+
+			val_t gradient_norm() const {
+				return g_nrm;
+			}
+
+
+			// Scalar residual used as a black-box fitness by population optimizers
+			// (e.g. the (mu+lambda) EA). Defaults to the gradient norm; models
+			// whose gradient norm is a non-smooth max (e.g. IntegerMRF's L-infinity
+			// marginal gap) override this to expose a smoother aggregate (an L1
+			// sum of gaps) so derivative-free search has a usable signal.
+			virtual val_t residual() {
+				return g_nrm;
+			}
+
+
+
+
+			val_t L() const {
+				return lip;
+			}
+
+
+
+			size_t mem() const {
+				return sizeof(idx_t) + sizeof(val_t);
+			}
+	};
+}
+#endif

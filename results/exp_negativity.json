@@ -1,0 +1,22 @@
+{
+  "Bell": {
+    "gamma_mean": 1.0,
+    "gamma_max": 1.0,
+    "n_amps": 2
+  },
+  "GHZ-3": {
+    "gamma_mean": 1.0,
+    "gamma_max": 1.0,
+    "n_amps": 2
+  },
+  "H-S-H": {
+    "gamma_mean": 1.4142135623730951,
+    "gamma_max": 1.4142135623730951,
+    "n_amps": 2
+  },
+  "RX-RY-CZ-T": {
+    "gamma_mean": 1.2071067811865475,
+    "gamma_max": 1.414213562373095,
+    "n_amps": 4
+  }
+}

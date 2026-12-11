@@ -1,0 +1,444 @@
+//
+//    Copyright (c) 2026 Fraunhofer-Gesellschaft / Fraunhofer IAIS.
+//
+//    Licensed under the PolyForm Noncommercial License 1.0.0;
+//    see the LICENSE file in the repository root.
+//
+//    THIS SOFTWARE IS PROVIDED ``AS IS'' FOR ACADEMIC PURPOSES
+//    ONLY. ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+//    LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND
+//    FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO
+//    EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
+//    INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+//    (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE
+//    GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR
+//    BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+//    LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+//    (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT
+//    OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+//    POSSIBILITY OF SUCH DAMAGE.
+//
+
+#ifndef __PX_POLY__
+#define __PX_POLY__
+
+#define _USE_MATH_DEFINES
+#include <cmath>
+
+#ifndef M_PI
+#define M_PI 3.141592653589793238462643383279502884197169399
+#endif
+
+#include <functional>
+
+#ifdef __DO_CHECKS__
+#include <stdexcept>
+#endif
+
+#include <PX/PXCOMB>
+
+namespace PX{
+
+	template <class val_t>
+	static inline val_t PI(){
+		return (val_t)M_PI;
+		//return mpfr::const_pi();
+	}
+
+	// evaluate degree-n polynomial
+	template <class idx_t, class val_t>
+	inline val_t evaluate(const val_t& x, const val_t* a, const idx_t& n){
+		val_t f = 0;
+		for(idx_t i=0; i<n+1; ++i)
+			f += a[i] * pow(x,i);
+		return f;
+	}
+
+	template <class idx_t, class val_t>
+	void gemm(val_t*& CO, const val_t* const & A, const val_t* const & B, const idx_t& m, const idx_t& r, const idx_t& n){
+		for(idx_t i = 0; i < m; ++i){
+			for(idx_t j = 0; j < n; ++j){
+				val_t s = 0;
+				for(idx_t k = 0; k < r; ++k){
+					s += A[i*r+k] * B[k*n+j];
+				}
+				CO[i*n+j] = s;
+			}
+		}
+	}
+
+#include <cassert>
+
+	template <class idx_t, class val_t>
+	idx_t invert(val_t*& out, const val_t * const & in, const idx_t& n){
+		val_t** A = new val_t*[n];
+		for(idx_t i = 0; i < n; ++i)
+			A[i] = new val_t[2*n];
+
+		for(idx_t i = 0; i < n; ++i){
+			for(idx_t j = 0; j < n; ++j)
+				A[i][j] = in[i*n+j];
+			for(idx_t j = n; j < 2*n; ++j)
+				if(i==j-n)
+					A[i][j] = 1;
+				else
+					A[i][j] = 0;
+		}
+
+		for(idx_t k=0; k<n; ++k){
+			idx_t i_max = k;
+			val_t v_max = fabs(A[k][k]);
+
+			for(idx_t i=k+1; i<n; ++i){
+				const val_t v = fabs(A[i][k]);
+				if(v>v_max){
+					v_max = v;
+					i_max = i;
+				}
+			}
+
+			if(A[i_max][k] == 0){
+				assert(false);
+				//return -1;
+			}
+
+			val_t* T  = A[i_max];
+			A[i_max]  = A[k];
+			A[k]      = T;
+
+			const val_t Akk = A[k][k];
+			for(idx_t j=0; j<2*n; ++j){
+				A[k][j] /= Akk;
+			}
+
+			for(idx_t i=0; i<n; ++i){
+				if(i!=k){
+					const val_t Aik = A[i][k];
+					for(idx_t j=k; j<2*n; ++j){
+						A[i][j] -= Aik * A[k][j];
+					}
+				}
+			}
+		}
+
+		for(idx_t i = 0; i < n; ++i)
+			for(idx_t j = 0; j < n; ++j)
+				out[i*n+j] = A[i][n+j];
+
+		for(idx_t i=0; i<n; ++i)
+			delete[] A[i];
+	 	delete[] A;
+
+		return 0;
+	}
+
+	// linear map from [l,u] -> [a,b]
+	template <class val_t>
+	inline val_t lmap(const val_t& x, const val_t& l, const val_t& u, const val_t& a, const val_t& b){
+		const val_t s = (b-a)/(u-l);
+		return a + s*(x-l);
+	}
+
+	template <class idx_t, class val_t>
+	class PolyApproximation{
+		protected:
+			val_t err = (val_t)-1;
+
+			val_t LEFT = (val_t)-1;
+			val_t RIGHT = 1;
+
+			val_t* binoCache;
+
+			const idx_t deg = 0;
+
+			val_t* a = 0;
+
+			// [-1,1] -> [a,b]
+			inline val_t g(const val_t& x){
+				return lmap<val_t>(x,-1,1,LEFT,RIGHT);
+			}
+
+			// [a,b] -> [-1,1]
+			inline val_t ginv(const val_t& x){
+				return lmap<val_t>(x,LEFT,RIGHT,-1,1);
+			}
+
+
+		public:
+			PolyApproximation(const idx_t& _d, const val_t& _l, const val_t& _r) : deg(_d){
+				LEFT = _l;
+				RIGHT = _r;
+
+				const idx_t _CACHESIZE = (deg+1)*(deg+1);
+				binoCache = new val_t[_CACHESIZE];
+				for(idx_t i=0; i<_CACHESIZE; i++)
+					binoCache[i] = (val_t)-1;
+			}
+
+			virtual val_t error(std::function<val_t(const val_t&)>& _f, const idx_t& m){
+				err = 0;
+				for(val_t x=LEFT; x<=RIGHT; x+=(RIGHT-LEFT)/m){
+					const val_t e = fabs(_f(x) - PX::evaluate(x,a,deg));
+					if(e>err) err = e;
+				}
+				return err;
+			}
+
+
+			virtual ~PolyApproximation(){
+				delete[] binoCache;
+			}
+
+			void setLeft(const val_t& _l){
+				LEFT = _l;
+			}
+
+			void setRight(const val_t& _r){
+				RIGHT = _r;
+			}
+
+			val_t binom_cached(const idx_t& n, idx_t k){
+
+				if(n>=0 && k>=0){
+					val_t cval = -1;
+
+					cval = binoCache[n*(deg+1)+k];
+
+					if(cval >= (val_t)0)
+						return cval;
+				}
+
+				binoCache[n*(deg+1)+k] = PX::binom<idx_t,val_t>(n,k);
+
+				return binoCache[n*(deg+1)+k];
+			}
+
+			val_t left(){
+				return LEFT;
+			}
+
+			val_t right(){
+				return RIGHT;
+			}
+
+			idx_t degree() const {
+				return deg;
+			}
+
+			val_t coefficient(idx_t i) const {
+#ifdef __DO_CHECKS__
+				if(i>deg)
+					throw std::out_of_range("unknown coefficient");
+#endif
+				return a[i];
+			}
+
+			virtual val_t* coefficients(){
+				return a;
+			}
+
+			virtual val_t error(){
+				return err;
+			}
+
+			virtual val_t evaluate(const val_t& x) const {
+				return PX::evaluate(x, a, deg);
+			}
+	};
+
+	template <class idx_t, class val_t>
+	class ChebyshevApproximation : public PolyApproximation<idx_t,val_t>{
+		protected:
+			using PolyApproximation<idx_t,val_t>::LEFT;
+			using PolyApproximation<idx_t,val_t>::RIGHT;
+			using PolyApproximation<idx_t,val_t>::deg;
+			using PolyApproximation<idx_t,val_t>::a;
+
+			val_t* chebCache;
+
+			// Extrema of degree-n Chebyshev polynomial (1st kind) for k = 0,1,...,n
+			// See Eq.(2.11) in Mason/Hanscomb/2002a
+			inline val_t cheb_extrema(const idx_t& k, const idx_t& n) const {
+				return cos( (k * PX::PI<val_t>()) / (val_t)n );
+			}
+
+			// Zeros of degree-n Chebyshev polynomial (1st kind) for k = 1,2,...,n
+			// See Eq.(2.1) in Mason/Hanscomb/2002a
+			static val_t cheb_zeros(const idx_t& k, const idx_t& n){
+				return cos( PX::PI<val_t>() * ( k - (val_t)0.5 ) / ((val_t)n ) );
+			}
+
+			static val_t cheb_zerosac(const idx_t& k, const idx_t& n){
+				return PX::PI<val_t>() * ( (val_t)k - (val_t)0.5 ) / ((val_t)n );
+			}
+
+			// Zeros of degree-n Chebyshev polynomial (2nd kind) for k = 1,2,...,n
+			// See Eq.(2.3) in Mason/Hanscomb/2002a
+			inline val_t cheb2_zeros(const idx_t& k, const idx_t& n) const {
+				return cos( ((val_t)k * PX::PI<val_t>()) / ((val_t)n + (val_t)1) );
+			}
+
+			// raw coefficients of Chebyshev polynomials
+			val_t cheb(const long& n, const long& k){
+
+				if(n>=0 && k>=0){
+					val_t cval = -1;
+
+					cval = chebCache[n*(deg+1)+k];
+
+					if(cval >= (val_t)0)
+						return cval;
+				}
+
+				if (k > n || k < 0)
+					return (val_t)0;
+				if (n <= 1)
+					return (val_t)((n ^ k ^ 1) & 1);
+
+				const val_t val = (val_t)2 * cheb(n - 1, k - 1) - cheb(n - 2, k);
+
+				chebCache[n*(deg+1)+k] = val;
+
+				return val;
+			}
+
+			// evaluate Chebyshev approximation
+			val_t chebEval(const val_t& x) {
+				val_t ret = 0, xn = 1;
+				for (idx_t i=0; i<deg+1; ++i){
+					val_t mul = 0;
+					for(idx_t j=0; j<deg+1; ++j)
+						mul += c[j] * cheb(j, i);
+					ret += mul * xn;
+					xn *= x;
+				}
+				return ret;
+			}
+
+			// convert cosine coefficients to power coefficients
+			void convert(){
+				const val_t k1 = (RIGHT+LEFT)/(val_t)2;
+				const val_t k2 = (RIGHT-LEFT)/(val_t)2;
+
+				const val_t m_invk2 = (val_t)1/(k2);
+				const val_t m_invk1 = -k1 * m_invk2;
+
+				val_t k1p[deg+1], k2p[deg+1], temp[deg+1];
+
+				for (idx_t i=0; i<deg+1; ++i){
+					temp[i] = 0;
+					for (idx_t j=0; j<deg+1; ++j){
+						temp[i] += c[j] * cheb(j, i);
+					}
+				}
+
+				for(idx_t i=0; i<deg+1; i++){
+					k1p[i] = i ? k1p[i - 1] * m_invk1 : (val_t)1;
+					k2p[i] = i ? k2p[i - 1] * m_invk2 : (val_t)1;
+				}
+
+				for(idx_t i=0; i<deg+1; i++){
+					a[i] = 0;
+					for(idx_t j=i; j<deg+1; j++)
+						a[i] += this->binom_cached(j, i) * k1p[j - i] * temp[j];
+					a[i] *= k2p[i];
+				}
+			}
+
+			val_t* c = 0;
+		public:
+			//using PolyApproximation<idx_t,val_t>::apx;
+
+			ChebyshevApproximation(const idx_t& _d, const val_t& _l, const val_t& _r) : PolyApproximation<idx_t,val_t>(_d, _l, _r){
+				const idx_t _CACHESIZE = (deg+1)*(deg+1);
+				chebCache = new val_t[_CACHESIZE];
+				for(idx_t i=0; i<_CACHESIZE; i++)
+					chebCache[i] = (val_t)-1;
+			}
+
+			virtual ~ChebyshevApproximation(){
+				delete[] chebCache;
+			}
+
+			val_t cosCoefficient(idx_t i) const {
+				if(i>deg) return 0;
+				return c[i];
+			}
+	};
+
+	template <class idx_t, class val_t>
+	class ChebyshevApproximationDCT : public ChebyshevApproximation<idx_t,val_t>{
+		private:
+			using PolyApproximation<idx_t,val_t>::LEFT;
+			using PolyApproximation<idx_t,val_t>::RIGHT;
+			using PolyApproximation<idx_t,val_t>::deg;
+			using PolyApproximation<idx_t,val_t>::a;
+			using PolyApproximation<idx_t,val_t>::err;
+
+			using ChebyshevApproximation<idx_t,val_t>::c;
+
+			// discrete cosine transform, type I
+			void DCTI(std::function<val_t(const val_t&)>& _f){
+				for(idx_t k=0; k<deg+1; ++k){
+					val_t sum = 0;
+					for(idx_t n=0; n<deg+1; ++n){
+						const val_t theta = acos(this->cheb_extrema(n,deg));
+						const val_t v = _f(this->g(cos(theta))) * cos(k*theta);
+						sum += ((n==0||(n==deg&&n%2==1))?v*(val_t)0.5:v);
+					}
+					c[k] = ((val_t)2/(deg)) * ((k==0||(k==deg&&k%2==1))?sum*(val_t)0.5:sum);
+				}
+			}
+
+			// discrete cosine transform, type II
+			void DCTII(std::function<val_t(const val_t&)>& _f){
+				for(idx_t k=0; k<deg+1; ++k){
+					val_t sum = 0;
+					for(idx_t n=0; n<deg+1; ++n){
+						const val_t theta = ChebyshevApproximation<idx_t,val_t>::cheb_zerosac(n+1, deg+1);
+						sum += _f( this->g( cos( theta ) ) ) * cos( (val_t)k * theta );
+					}
+					c[k] = ((val_t)2/((val_t)deg+(val_t)1)) * ((k==0)?sum*(val_t)0.5:sum);
+				}
+			}
+
+			idx_t _type = 2;
+		public:
+			ChebyshevApproximationDCT(const idx_t& _d, const val_t& _l, const val_t& _r) : ChebyshevApproximation<idx_t,val_t>(_d, _l, _r){
+				a = new val_t[deg+1];
+				c = new val_t[deg+1];
+				for(idx_t i=0; i<deg+1; ++i){
+					a[i] = 0;
+					c[i] = 0;
+				}
+			}
+
+			virtual ~ChebyshevApproximationDCT(){
+				delete[] a;
+				delete[] c;
+			}
+
+			void setType(idx_t t){
+				if(t>0 && t<3)
+					_type = t;
+			}
+
+			// approx function f over interval [L,R] with polynomial of degree k
+			virtual void apx(std::function<val_t(const val_t&)>& _f){
+				switch(_type){
+					case 1:{
+						DCTI(_f);
+						break;
+					}
+					default:{
+						DCTII(_f);
+					}
+				}
+				this->convert();
+				this->error(_f, 100);
+			}
+	};
+
+
+}
+#endif

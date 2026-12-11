@@ -1,0 +1,684 @@
+#ifndef __C_BP__
+#define __C_BP__
+
+#include <NATIVE/GRAPH>
+#include <NATIVE/INF>
+
+#include <limits>
+#include <vector>
+#include <utility>
+#include <map>
+
+#include <Python.h>
+
+// #include <unordered_dense.h>
+
+namespace NATIVE{
+
+	template <class idx_t, class val_t>
+	class Kikuchi : public InferenceAlgorithm<idx_t,val_t>{
+		protected:
+			// Junction-graph separators, stored per separator id `ii` (NOT in
+			// an nc x nc table -- that was O(nc^2) memory for a near-empty
+			// structure). The "side" for a clique is selected by whether the
+			// clique is the first (A) of the pair: sep_pos / nonsep_pos.
+			idx_t** sepA = 0;   idx_t** sepB = 0;   // sep-vertex positions in A / B
+			idx_t** seprA = 0;  idx_t** seprB = 0;  // non-sep positions in A / B
+			idx_t* sep_nS = 0;  // separator vertex count (per ii)
+			idx_t* sep_YS = 0;  // separator joint state-space size (per ii)
+
+			idx_t* COff = 0;
+			idx_t* neighbors = 0;
+			idx_t  num_seps = 0;
+			idx_t* clique_pairs = 0;   // [ii] -> {A, B, separator_offset}
+
+			val_t* M = 0;
+			idx_t numMSG = 0;
+
+			// Rooted spanning forest of the junction graph. When the model is
+			// acyclic (is_forest) message passing is run as an exact two-pass
+			// (leaves->root->leaves) schedule with full updates instead of the
+			// damped synchronous loop, and MAP is recovered by max-product
+			// traceback -- both exact, in 2 passes, no damping/iteration.
+			bool   is_forest = false;
+			idx_t* tparent = 0;        // parent clique ((idx_t)-1 = root)
+			idx_t* tparent_sep = 0;    // separator id to the parent
+			idx_t* torder = 0;         // BFS order, roots first
+			idx_t* map_assignment = 0; // per-vertex MAP from traceback
+			bool   map_valid = false;
+
+			val_t  damping = (val_t)(2.0/3.0);  // loopy damped-synchronous mixing
+
+			// thread-local scratch (no per-state heap allocation in messages)
+			idx_t  maxCL = 1, maxYS = 1;
+			int    nthreads = 1;
+			idx_t* xb_scratch = 0;     // nthreads * maxCL
+			val_t* out_scratch = 0;    // nthreads * maxYS
+
+			const val_t eps = 0.001;
+			const val_t ceps = 1e-8;
+
+			bool map_mode = false;
+
+			using InferenceAlgorithm<idx_t,val_t>::maxIter;
+
+
+		public:
+			using InferenceAlgorithm<idx_t,val_t>::Y;
+			using InferenceAlgorithm<idx_t,val_t>::A_val;
+			using InferenceAlgorithm<idx_t,val_t>::G;
+
+			inline static void scan(idx_t* A, const idx_t& n, idx_t mult = 1, idx_t stride = 0) {
+				for ( idx_t i=1; i<n; ++i) {
+					A[i*mult+stride] += A[(i-1)*mult+stride];
+				}
+				for ( idx_t i=n; i>0; --i) {
+					A[i*mult+stride] = A[(i-1)*mult+stride];
+				}
+				A[0*mult+stride] = 0;
+			}
+
+			inline static val_t normalize(val_t* A, const idx_t n) {
+				val_t Z=0;
+				for(idx_t i=0; i<n; ++i){
+					Z += exp(A[i]);
+				}
+				for(idx_t i=0; i<n; ++i){
+					A[i] -= log(Z);
+				}
+				return Z;
+			}
+
+			// --- separator accessors (ii = separator id) ---------------------
+			inline idx_t sep_nstates(const idx_t& ii) const { return sep_YS[ii]; }
+			inline idx_t sep_count(const idx_t& ii) const { return sep_nS[ii]; }
+			inline const idx_t* sep_pos(const idx_t& ii, const idx_t& clique) const {
+				return (clique == clique_pairs[ii*3+0]) ? sepA[ii] : sepB[ii];
+			}
+			inline const idx_t* nonsep_pos(const idx_t& ii, const idx_t& clique) const {
+				return (clique == clique_pairs[ii*3+0]) ? seprA[ii] : seprB[ii];
+			}
+
+			void init(){
+				const idx_t nc = G->num_cliques();
+
+				COff = new idx_t[nc+1];
+				std::memset(COff,0,sizeof(idx_t)*(nc+1));
+
+				// Aji-McEliece: chain the cliques containing each vertex; the
+				// separator of a chained pair holds the vertices assigned to it.
+				// Collected in a map keyed by (a,b) so storage is O(#separators).
+				std::map< std::pair<idx_t,idx_t>, std::vector<idx_t> > assigned;
+				for ( idx_t v=0; v<G->vertices(); ++v ) {
+					const idx_t mv = G->num_neighbor_cliques(v);
+					for ( idx_t l=1; l<mv; ++l ) {
+						idx_t a = G->in_clique(v,l-1);
+						idx_t b = G->in_clique(v,l);
+						if ( a > b ) std::swap(a,b);
+						if ( a != b )
+							assigned[std::make_pair(a,b)].push_back(v);
+					}
+				}
+
+				num_seps = (idx_t)assigned.size();
+				const idx_t na = num_seps ? num_seps : 1;
+				sepA = new idx_t*[na];  sepB = new idx_t*[na];
+				seprA = new idx_t*[na]; seprB = new idx_t*[na];
+				sep_nS = new idx_t[na]; sep_YS = new idx_t[na];
+				clique_pairs = new idx_t[(num_seps+1)*3];
+				neighbors = new idx_t[num_seps ? num_seps*2 : 1];
+
+				for ( const auto& kv : assigned ) {
+					++COff[kv.first.first];
+					++COff[kv.first.second];
+				}
+				scan(COff,nc);
+
+				idx_t* Cptr = new idx_t[nc];
+				std::memset(Cptr,0,sizeof(idx_t)*nc);
+
+				idx_t ii = 0;
+				for ( const auto& kv : assigned ) {
+					const idx_t a = kv.first.first;
+					const idx_t b = kv.first.second;
+					const std::vector<idx_t>& V = kv.second;
+					const idx_t il = G->clique_len(a);
+					const idx_t jl = G->clique_len(b);
+					const idx_t* Ca = G->clique(a);
+					const idx_t* Cb = G->clique(b);
+
+					const idx_t nS = (idx_t)V.size();
+					idx_t YS = 1;
+					for ( const idx_t v : V ) YS *= Y[v];
+
+					sep_nS[ii] = nS;
+					sep_YS[ii] = YS;
+					numMSG += YS * 2;
+					clique_pairs[ii*3+0] = a;
+					clique_pairs[ii*3+1] = b;
+					clique_pairs[ii*3+2] = YS * 2;
+					neighbors[COff[a]+(Cptr[a]++)] = ii;
+					neighbors[COff[b]+(Cptr[b]++)] = ii;
+
+					idx_t* sa = new idx_t[nS];
+					idx_t* sb = new idx_t[nS];
+					idx_t* xa = new idx_t[il-nS];
+					idx_t* xb = new idx_t[jl-nS];
+					idx_t kk = 0, jj = 0;
+					for ( idx_t vidx=0; vidx<il; ++vidx ) {
+						bool is_sep = false;
+						for ( const idx_t v : V ) if ( Ca[vidx]==v ) is_sep = true;
+						if ( is_sep ) {
+							sa[kk] = vidx;
+							for ( idx_t uidx=0; uidx<jl; ++uidx )
+								if ( Cb[uidx] == Ca[vidx] ) sb[kk] = uidx;
+							++kk;
+						} else
+							xa[jj++] = vidx;
+					}
+					jj = 0;
+					for ( idx_t uidx=0; uidx<jl; ++uidx ) {
+						bool is_sep = false;
+						for ( const idx_t v : V ) if ( Cb[uidx]==v ) is_sep = true;
+						if ( !is_sep ) xb[jj++] = uidx;
+					}
+					sepA[ii] = sa;  sepB[ii] = sb;
+					seprA[ii] = xa; seprB[ii] = xb;
+					++ii;
+				}
+				delete[] Cptr;
+				scan(clique_pairs,num_seps,3,2);
+
+				M = new val_t[2*numMSG ? 2*numMSG : 1];
+				std::memset(M,0,sizeof(val_t)*(2*numMSG ? 2*numMSG : 1));
+
+				// scratch sizes
+				for ( idx_t c=0; c<nc; ++c )
+					if ( G->clique_len(c) > maxCL ) maxCL = G->clique_len(c);
+				for ( idx_t k=0; k<num_seps; ++k )
+					if ( sep_YS[k] > maxYS ) maxYS = sep_YS[k];
+#ifdef _OPENMP
+				nthreads = omp_get_max_threads();
+#endif
+				xb_scratch = new idx_t[(size_t)nthreads*maxCL];
+				out_scratch = new val_t[(size_t)nthreads*maxYS];
+
+				build_forest(nc);
+			}
+
+			// Spanning forest via BFS over the separator adjacency. is_forest
+			// iff every separator is a tree edge (no separator closes a cycle),
+			// i.e. #tree-edges == #separators.
+			void build_forest(const idx_t& nc){
+				tparent = new idx_t[nc];
+				tparent_sep = new idx_t[nc];
+				torder = new idx_t[nc];
+				for ( idx_t c=0; c<nc; ++c ) { tparent[c]=(idx_t)-1; tparent_sep[c]=(idx_t)-1; }
+
+				char* vis = new char[nc];
+				std::memset(vis,0,nc);
+				idx_t* queue = new idx_t[nc];
+				idx_t oi = 0, tree_edges = 0;
+				for ( idx_t root=0; root<nc; ++root ) {
+					if ( vis[root] ) continue;
+					vis[root]=1; torder[oi++]=root;
+					idx_t qh=0, qt=0; queue[qt++]=root;
+					while ( qh<qt ) {
+						const idx_t c = queue[qh++];
+						for ( idx_t Sidx=0; Sidx<num_clique_neighbors(c); ++Sidx ) {
+							const idx_t S = neighboring_separator(c,Sidx);
+							idx_t A,B; separator_cliques(S,A,B);
+							const idx_t other = (A==c)? B : A;
+							if ( !vis[other] ) {
+								vis[other]=1; tparent[other]=c; tparent_sep[other]=S;
+								torder[oi++]=other; queue[qt++]=other; ++tree_edges;
+							}
+						}
+					}
+				}
+				is_forest = (tree_edges == num_seps);
+				delete[] vis;
+				delete[] queue;
+			}
+
+			inline idx_t num_clique_neighbors(const idx_t& i) const {
+				return COff[i+1] - COff[i];
+			}
+
+			inline idx_t neighboring_separator(const idx_t& i, const idx_t& j) const {
+				return neighbors[COff[i]+j];
+			}
+
+			inline idx_t separator_offset(const idx_t& ii) const {
+				return clique_pairs[ii*3+2];
+			}
+
+			inline void separator_cliques(const idx_t& ii, idx_t& A, idx_t& B) const {
+				A = clique_pairs[ii*3+0];
+				B = clique_pairs[ii*3+1];
+			}
+
+			val_t incoming(const idx_t& C, const idx_t* Cx, const idx_t exclude = (idx_t)-1) {
+				const idx_t* _C = G->clique(C);
+				val_t result = 0;
+
+				for ( idx_t Sidx=0; Sidx<num_clique_neighbors(C); ++Sidx ) {
+					const idx_t S = neighboring_separator(C, Sidx);
+					idx_t A,B; separator_cliques(S,A,B);
+					const idx_t other = (A==C)? B : A;
+					if ( other == exclude )
+						continue;
+					// C reads the message other->C: if C is the first (A) of
+					// the pair that is the reverse half (offset YS).
+					const bool reversed = (C == A);
+
+					const idx_t* Svtx = sep_pos(S, C);
+					const idx_t Sn = sep_nS[S];
+					const idx_t SY = sep_YS[S];
+
+					idx_t Sx = 0, mult = 1;
+					for ( idx_t vidx=0; vidx<Sn; ++vidx ) {
+						const idx_t v = Svtx[vidx];
+						Sx += Cx[v] * mult;
+						mult *= this->Y[_C[v]];
+					}
+					result += M[separator_offset(S) + (reversed?SY:0) + Sx];
+				}
+				return result;
+			}
+
+			inline void _assign_partial(idx_t y, const idx_t n, const idx_t* _sep, const idx_t* _cli, idx_t* _target) const {
+				for ( idx_t sidx=0; sidx<n; ++sidx ) {
+					const idx_t vidx = _sep[sidx];
+					const idx_t v = _cli[vidx];
+
+					idx_t yy = (y % Y[v]);
+					y -= yy;
+					y /= Y[v];
+
+					_target[vidx] = yy;
+				}
+			}
+
+			inline val_t _adjust(const val_t* A, const idx_t n, const val_t z) const {
+				const val_t up = std::log( std::numeric_limits<val_t>::max() / (2*n) );
+				val_t s = 1;
+				for(idx_t i = 0; i < n; ++i) {
+					const val_t val = A[i] - z;
+
+					if ( s*val < this->lower )
+						s = this->lower / val;
+					if ( s*val > up )
+						s = up / val;
+				}
+				return s;
+			}
+
+			// Normalized log-message from clique B to clique C over separator
+			// ii (max-product if max, else sum-product), written into out[YS].
+			// XB is caller-supplied scratch of size >= clique_len(B).
+			template <bool max>
+			void compute_message(const idx_t& B, const idx_t& C, const idx_t& ii, val_t* out, idx_t* XB){
+				const idx_t YB = this->cliqueStateSpace(B);
+				const idx_t YS = sep_YS[ii];
+				const idx_t YBYS = YB/YS;
+				const idx_t nS = sep_nS[ii];
+				const idx_t nB = G->clique_len(B);
+				const idx_t* BS  = sep_pos(ii, B);
+				const idx_t* BSr = nonsep_pos(ii, B);
+				const idx_t* _B = G->clique(B);
+
+				for (idx_t xS = 0; xS < YS; ++xS) {
+					_assign_partial(xS, nS, BS, _B, XB);
+
+					val_t run_max = -std::numeric_limits<val_t>::infinity();
+					val_t run_sum = 0;
+					for(idx_t xB_S = 0; xB_S < YBYS; ++xB_S){
+						_assign_partial(xB_S, nB-nS, BSr, _B, XB);
+						idx_t xB = 0, bb = 1;
+						for ( idx_t uidx=0; uidx<nB; ++uidx ) {
+							xB += XB[uidx] * bb;
+							bb *= this->Y[_B[uidx]];
+						}
+						const val_t val = incoming(B,XB,C) + this->weight(this->weightOffset(B)+xB);
+						if constexpr(max) {
+							run_max = std::max(run_max, val);
+						} else if ( val > run_max ) {
+							run_sum = run_sum * exp(run_max - val) + 1.0;
+							run_max = val;
+						} else {
+							run_sum += exp(val - run_max);
+						}
+					}
+					out[xS] = max ? run_max : run_max + log(run_sum);
+				}
+
+				// normalize via stable log-sum-exp over xS
+				val_t omax = out[0];
+				for (idx_t xS=1; xS<YS; ++xS) omax = std::max(omax, out[xS]);
+				val_t onrm = 0;
+				for (idx_t xS=0; xS<YS; ++xS) onrm += exp(out[xS]-omax);
+				onrm = omax + log(onrm);
+				for (idx_t xS=0; xS<YS; ++xS) out[xS] -= onrm;
+			}
+
+		public:
+
+			Kikuchi(const AbstractGraph<idx_t>* const & _G, const idx_t* const & _Y, bitgen_t* _E = 0, val_t* _W = 0) : InferenceAlgorithm<idx_t,val_t>(_G,_Y,_E,_W) {
+				init();
+			}
+
+			virtual ~Kikuchi(){
+				delete[] M;
+				for ( idx_t k=0; k<num_seps; ++k ) {
+					delete[] sepA[k];  delete[] sepB[k];
+					delete[] seprA[k]; delete[] seprB[k];
+				}
+				delete[] sepA;  delete[] sepB;
+				delete[] seprA; delete[] seprB;
+				delete[] sep_nS; delete[] sep_YS;
+				delete[] clique_pairs;
+				delete[] neighbors;
+				delete[] COff;
+				delete[] tparent; delete[] tparent_sep; delete[] torder;
+				delete[] map_assignment;
+				delete[] xb_scratch; delete[] out_scratch;
+			}
+
+			idx_t numMessages() const {
+				return numMSG;
+			}
+
+			void set_damping(const val_t& d) { damping = d; }
+			bool tree() const { return is_forest; }
+
+			// damped synchronous (Jacobi) sweep, for loopy junction graphs
+			template <bool max>
+			inline val_t propagate() {
+				val_t na = 0, nb = 0;
+				const long long NS = (long long)num_seps;
+#pragma omp parallel
+{
+				int tid = 0;
+#ifdef _OPENMP
+				tid = omp_get_thread_num();
+#endif
+				val_t* out = out_scratch + (size_t)tid*maxYS;
+				idx_t* xb  = xb_scratch  + (size_t)tid*maxCL;
+#pragma omp for reduction (+:na)
+				for(long long i=0; i<NS; ++i) {
+					idx_t A,B; separator_cliques((idx_t)i,A,B);
+					compute_message<max>(A,B,(idx_t)i,out,xb);   // forward A->B
+					const idx_t Soff = separator_offset((idx_t)i);
+					const idx_t YS = sep_YS[i];
+					for (idx_t xS=0; xS<YS; ++xS) {
+						const val_t nv = damping*out[xS] + ((val_t)1-damping)*M[Soff+xS];
+						const val_t df = M[Soff+xS]-nv;
+						M[numMSG+Soff+xS] = nv;
+						na += df*df;
+					}
+				}
+#pragma omp for reduction (+:nb)
+				for(long long i=0; i<NS; ++i) {
+					idx_t A,B; separator_cliques((idx_t)i,A,B);
+					compute_message<max>(B,A,(idx_t)i,out,xb);   // reverse B->A
+					const idx_t Soff = separator_offset((idx_t)i);
+					const idx_t YS = sep_YS[i];
+					for (idx_t xS=0; xS<YS; ++xS) {
+						const val_t nv = damping*out[xS] + ((val_t)1-damping)*M[Soff+YS+xS];
+						const val_t df = M[Soff+YS+xS]-nv;
+						M[numMSG+Soff+YS+xS] = nv;
+						nb += df*df;
+					}
+				}
+}
+				std::memcpy(M,M+numMSG,sizeof(val_t)*numMSG);
+				return std::sqrt(na+nb);
+			}
+
+			// exact one full message src->dst over separator ii, written
+			// directly to the current buffer (no damping) -- used by the
+			// acyclic two-pass schedule. Sequential (uses scratch slot 0).
+			template <bool max>
+			void send(const idx_t& src, const idx_t& dst, const idx_t& ii){
+				compute_message<max>(src,dst,ii,out_scratch,xb_scratch);
+				const idx_t A = clique_pairs[ii*3+0];
+				const idx_t YS = sep_YS[ii];
+				const idx_t off = (src==A) ? 0 : YS;
+				const idx_t Soff = separator_offset(ii);
+				for (idx_t xS=0; xS<YS; ++xS) M[Soff+off+xS] = out_scratch[xS];
+			}
+
+			// exact two-pass (leaves->root, root->leaves) schedule on the forest
+			template <bool max>
+			void tree_pass(){
+				const idx_t nc = G->num_cliques();
+				for ( idx_t k=nc; k-- > 0; ) {        // upward (leaves first)
+					const idx_t c = torder[k];
+					if ( tparent[c] != (idx_t)-1 )
+						send<max>(c, tparent[c], tparent_sep[c]);
+				}
+				for ( idx_t k=0; k<nc; ++k ) {        // downward (roots first)
+					const idx_t c = torder[k];
+					if ( tparent[c] != (idx_t)-1 )
+						send<max>(tparent[c], c, tparent_sep[c]);
+				}
+			}
+
+			// exact MAP via max-product traceback on the forest
+			void traceback(){
+				const idx_t nc = G->num_cliques();
+				if ( !map_assignment ) map_assignment = new idx_t[G->vertices()];
+				idx_t* CX = new idx_t[maxCL];
+				for ( idx_t k=0; k<nc; ++k ) {
+					const idx_t c = torder[k];
+					const idx_t* _C = G->clique(c);
+					const idx_t Clen = G->clique_len(c);
+					const idx_t YC = this->cliqueStateSpace(c);
+					const idx_t p = tparent[c];
+					const idx_t* sp = (p!=(idx_t)-1) ? sep_pos(tparent_sep[c], c) : 0;
+					const idx_t snS = (p!=(idx_t)-1) ? sep_nS[tparent_sep[c]] : 0;
+
+					idx_t best = 0;
+					val_t bestv = -std::numeric_limits<val_t>::infinity();
+					for ( idx_t x=0; x<YC; ++x ) {
+						idx_t rem = x;
+						for ( idx_t kk=0; kk<Clen; ++kk ) {
+							const idx_t yv = Y[_C[kk]];
+							CX[kk] = rem % yv; rem /= yv;
+						}
+						if ( p != (idx_t)-1 ) {           // must agree with parent on the separator
+							bool ok = true;
+							for ( idx_t s2=0; s2<snS; ++s2 ) {
+								const idx_t vidx = sp[s2];
+								if ( CX[vidx] != map_assignment[_C[vidx]] ) { ok=false; break; }
+							}
+							if ( !ok ) continue;
+						}
+						const val_t v = this->mu[this->weightOffset(c)+x];   // monotone in the max-belief
+						if ( v > bestv ) { bestv = v; best = x; }
+					}
+					idx_t rem = best;
+					for ( idx_t kk=0; kk<Clen; ++kk ) {
+						const idx_t yv = Y[_C[kk]];
+						map_assignment[_C[kk]] = rem % yv; rem /= yv;
+					}
+				}
+				delete[] CX;
+				map_valid = true;
+			}
+
+			virtual void infer(const idx_t& mode = NATIVE::InferenceAlgorithm<idx_t,val_t>::MARGINALS, PyObject* callback=0){
+
+				map_mode = (mode == NATIVE::InferenceAlgorithm<idx_t,val_t>::MAP);
+				map_valid = false;
+
+				for(idx_t i=0; i<this->d; ++i) this->mu_count[i] = (val_t)-1;
+
+				std::memset(M,0,sizeof(val_t)*(2*numMSG ? 2*numMSG : 1));
+				std::memset(this->mu,0,sizeof(val_t)*this->d);
+
+				this->reparametrize_observed();
+
+				if ( is_forest ) {
+					// exact: two passes, full updates, no damping/iteration
+					if ( map_mode ) tree_pass<true>(); else tree_pass<false>();
+				} else {
+					for ( idx_t i=0; i<maxIter; ++i ) {
+						const val_t diff = map_mode ? this->template propagate<true>()
+						                            : this->template propagate<false>();
+						if (callback!=0) {
+							std::string s = std::string("BP ITER ").append(std::to_string(i)).append(" DIFF ").append(std::to_string(diff));
+							PyObject* logmsg = PyUnicode_FromString(s.c_str());
+							PyObject_CallFunction(callback, "ddllO", 0.0,0.0,0,1,logmsg);
+							Py_DECREF(logmsg);
+						}
+						if ( diff < ceps || std::isnan(diff) )
+							break;
+					}
+				}
+
+				for (idx_t C=0; C<G->num_cliques(); ++C) {
+					const idx_t CY = this->cliqueStateSpace(C);
+					const idx_t* _C = G->clique(C);
+					val_t s = 1;
+					const val_t up = std::log(std::numeric_limits<val_t>::max()/CY);
+					const long long CYs = (long long)CY;   // signed for OpenMP
+#ifndef _MSC_VER
+#pragma omp parallel for reduction (min:s)
+#endif
+					for (long long Cx=0; Cx<CYs; ++Cx) {
+						idx_t* CX = NATIVE::decode<idx_t>((idx_t)Cx, G->clique_len(C), Y, _C);
+						const val_t val = this->weight(this->weightOffset(C)+Cx) + incoming(C,CX);
+						if ( s*val < this->lower )
+							s = this->lower/val;
+						if ( s*val > up )
+							s = up/val;
+						delete[] CX;
+					}
+#pragma omp parallel for
+					for (long long Cx=0; Cx<CYs; ++Cx) {
+						idx_t* CX = NATIVE::decode<idx_t>((idx_t)Cx, G->clique_len(C), Y, _C);
+						this->mu[this->weightOffset(C)+Cx] = exp( s*(this->weight(this->weightOffset(C)+Cx) + incoming(C,CX)) );
+						delete[] CX;
+					}
+				}
+
+				if ( map_mode && is_forest )
+					traceback();           // exact joint MAP
+
+				A_val = A_local();
+
+				this->restore_reparametrized_observed();
+			}
+
+			// MAP-mode vertex extraction. On an acyclic model the exact joint
+			// MAP from traceback is used (one-hot); otherwise (loopy) fall back
+			// to the per-vertex max-marginal of the max-beliefs.
+			virtual void vertex_marginal(const idx_t& _v, const idx_t& x, val_t& q, val_t& ZZ) const {
+				if ( !map_mode ) {
+					InferenceAlgorithm<idx_t,val_t>::vertex_marginal(_v,x,q,ZZ);
+					return;
+				}
+
+				if ( this->is_observed(_v) ) {
+					ZZ = 1;
+					q = (this->observed(_v) == x) ? 1 : 0;
+					return;
+				}
+
+				if ( map_valid ) {            // exact MAP from traceback
+					ZZ = 1;
+					q = (map_assignment[_v] == x) ? 1 : 0;
+					return;
+				}
+
+				const idx_t nn = G->num_neighbor_cliques(_v);
+				val_t p = 0;
+				for ( idx_t i=0; i<nn; ++i ) {
+					const idx_t _C = G->in_clique(_v,i);
+					const idx_t* C = G->clique(_C);
+					const idx_t Clen = G->clique_len(_C);
+					const idx_t YC = this->cliqueStateSpace(_C);
+
+					idx_t mult = 1;
+					for ( idx_t k=0; k<Clen && C[k]!=_v; ++k )
+						mult *= Y[C[k]];
+
+					val_t mx = 0, mxv = 0;
+					for ( idx_t Cx=0; Cx<YC; ++Cx ) {
+						const val_t b = this->mu[this->weightOffset(_C)+Cx];
+						if ( b > mx )
+							mx = b;
+						if ( (Cx/mult) % Y[_v] == x && b > mxv )
+							mxv = b;
+					}
+					p += (mx > 0) ? mxv/mx : (val_t)1/Y[_v];
+				}
+				q = p/nn;
+				ZZ = 1;
+			}
+
+			virtual val_t A_local() const {
+				val_t H = 0;
+				// junction-graph free energy: subtract the JOINT entropy of each
+				// separator (the per-vertex Bethe correction is equivalent only
+				// when all separators are single vertices; for multi-vertex
+				// separators it misses the correlation between them)
+				const long long NS = (long long)num_seps;   // signed for OpenMP
+#pragma omp parallel for reduction (+:H)
+				for(long long s=0; s<NS; ++s){
+					idx_t i,j;
+					separator_cliques((idx_t)s,i,j);
+					const idx_t YS = sep_YS[s];
+					const idx_t nS = sep_nS[s];
+					const idx_t* Si = sep_pos((idx_t)s, i);
+					const idx_t* _Ci = G->clique(i);
+					const idx_t YC = this->cliqueStateSpace(i);
+
+					val_t* bS = new val_t[YS];
+					std::memset(bS,0,sizeof(val_t)*YS);
+
+					for(idx_t x=0; x<YC; ++x){
+						val_t a=0, Z=0;
+						this->clique_marginal(i,x,a,Z);
+						idx_t* CX = NATIVE::decode<idx_t>(x, G->clique_len(i), Y, _Ci);
+						idx_t Sx = 0, mult = 1;
+						for(idx_t kk=0; kk<nS; ++kk){
+							const idx_t vidx = Si[kk];
+							Sx += CX[vidx] * mult;
+							mult *= Y[_Ci[vidx]];
+						}
+						bS[Sx] += a/Z;
+						delete[] CX;
+					}
+
+					val_t h=0;
+					for(idx_t xS=0; xS<YS; ++xS)
+						if ( bS[xS] > 0 )
+							h += bS[xS] * log(bS[xS]);
+					H += h;
+
+					delete[] bS;
+				}
+				for(idx_t _C=0; _C<G->num_cliques(); ++_C){
+					const idx_t YC = this->cliqueStateSpace(_C);
+					const long long YCs = (long long)YC;   // signed for OpenMP
+					val_t h=0;
+#pragma omp parallel for reduction (+:h)
+					for(long long x=0; x<YCs; ++x){
+						val_t a=0, Z=0;
+						this->clique_marginal(_C,(idx_t)x,a,Z);
+						const val_t mu = a/Z;
+						if ( mu > 0 )
+							h += mu * (log(mu) - this->weight(this->weightOffset(_C) + x));
+					}
+					H -= h;
+				}
+
+				return H;
+			}
+	};
+
+}
+#endif
