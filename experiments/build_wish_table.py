@@ -28,14 +28,14 @@ def main():
         r"\caption{The QUBO/WISH pipeline (Sec.~\ref{sec:qubo}) on textbook "
         r"circuits. Each of the four positive MRFs becomes a QUBO of "
         r"$D$ binary variables with nnz nonzero couplings (shown for "
-        r"$\Z_R^{+}$; the other three match). "
+        r"$\Z_R^{+}$, the other three match). "
         r"WISH estimates every partition function within the symmetric factor "
         r"$\rho=\max(\hat\Z/\Z,\Z/\hat\Z)$ listed (median/max over the four "
         r"models and all outputs with $\Z>10^{-9}$), far inside its "
         r"$16\times$ guarantee, and the reconstructed state fidelity follows the "
         r"partition-function error through the $\varepsilon\gamma$ band of "
         r"Theorem~\ref{thm:err}. A quantum annealer would supply the MAP oracle by "
-        r"minimizing the QUBO; here an exact enumeration oracle over the "
+        r"minimizing the QUBO. Here an exact enumeration oracle over the "
         r"$\le\!24$ underlying MRF variables isolates WISH's statistical "
         r"guarantee.}",
         r"\label{tab:wish}",

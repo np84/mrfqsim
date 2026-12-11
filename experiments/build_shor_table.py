@@ -36,11 +36,11 @@ def main():
         + wall + r"}\\",
         r"\bottomrule", r"\end{tabular}}",
         r"\caption{Uncompiled Shor through the four positive MRFs. The "
-        r"contracted register uses $t\le2n$ counting qubits ($Q=t+n$ total); "
-        r"width is the positive-MRF elimination width (contraction cost "
-        r"$2^{\text{width}}$); $\max|\Delta\text{amp}|$ is the worst amplitude "
+        r"contracted register uses $t\le2n$ counting qubits ($Q=t+n$ total). "
+        r"Width is the positive-MRF elimination width (contraction cost "
+        r"$2^{\text{width}}$). The column $\max|\Delta\text{amp}|$ is the worst amplitude "
         r"deviation from the state vector. The factorisation is exact for "
-        r"every case; the width grows with $Q$, walling off exact contraction "
+        r"every case. The width grows with $Q$, walling off exact contraction "
         r"near $20$ qubits.}",
         r"\label{tab:shor}", r"\end{table}"]
     with open(os.path.join(RESDIR, "tab_shor.tex"), "w") as f:

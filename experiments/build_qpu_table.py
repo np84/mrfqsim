@@ -55,13 +55,13 @@ def main():
         r"textbook circuits. Unlike the complex-state fidelity of "
         r"Table~\ref{tab:state}, $F_{\mathrm{cl}}$ is observable on quantum hardware, so "
         r"real QPUs can be compared directly. The MRF classical route (junction "
-        r"tree) reconstructs the distribution exactly; ``ideal'' is noiseless "
-        f"Born sampling at $N={shots}$ shots; ``depol.'' is the depolarizing "
-        r"surrogate at $p=0.02$. The two IBM quantum devices are " + nqs + r"; Qiskit "
-        r"transpilation at optimization level~3, $N=" + str(shots) + r"$ shots per "
+        r"tree) reconstructs the distribution exactly. Here ``ideal'' is noiseless "
+        f"Born sampling at $N={shots}$ shots and ``depol.'' is the depolarizing "
+        r"surrogate at $p=0.02$. The two IBM quantum devices are " + nqs + r", with Qiskit "
+        r"transpilation at optimization level~3 and $N=" + str(shots) + r"$ shots per "
         r"circuit. Quantum hardware loses the most on the sparse Bell and GHZ$_3$ "
         r"targets ($F_{\mathrm{cl}}\approx0.97$--$0.99$) and stays near unity on "
-        r"the full-support circuits, matching the depolarizing surrogate; the "
+        r"the full-support circuits, matching the depolarizing surrogate. The "
         r"quantum-device-style baselines in the main text are therefore realistic, and the MRF "
         r"route is exact where quantum hardware is noise-limited.}",
         r"\label{tab:qpu}",
