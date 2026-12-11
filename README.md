@@ -31,7 +31,8 @@ probabilistic inference.
 ## Build
 
 Requires Python ≥ 3.10 with `numpy`, `scipy`, `matplotlib`, `networkx`,
-`qiskit` (ground-truth state vectors only), and a C++17 compiler with OpenMP.
+`sympy` (Shor experiment), `qiskit` (ground-truth state vectors only), and a
+C++17 compiler with OpenMP.
 
 ```bash
 cd qugm
