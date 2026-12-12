@@ -57,7 +57,7 @@ installation is needed.
 | Negativity numbers (Sec. 4.1) | `python3 exp_negativity.py` | ~10 s |
 | 4-qubit GHZ timing (Sec. 4.1) | `python3 exp1_ghz4.py` | ~25 min |
 | App. B (model size) | `python3 exp_size.py` | seconds |
-| App. G (Shor) + Table A1 | `python3 exp_shor.py && python3 build_shor_table.py` | ~45 min |
+| App. G (Shor) + Table A1 | `python3 exp_shor.py && python3 build_shor_table.py` | ~30 min |
 | App. H (GHZ-100) | `python3 exp_ghz100.py` | ~11 min |
 | App. I (budget sensitivity, seed variability) | `python3 exp_sensitivity.py` | ~2 h |
 | App. D (unnormalized amplitude errors), App. F (matched complex-contraction comparison), common-random-number covariances | `python3 exp_extra.py` | ~15 min (part A needs up to 40 GB RAM) |
