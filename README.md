@@ -8,9 +8,8 @@ Code, data and extended version of the AAAI-27 paper
 
 A quantum-circuit amplitude is the partition function of a Markov random field
 (MRF) with complex potentials. The Hahn–Jordan decomposition rewrites it as a
-fixed linear combination of the partition functions of four MRFs with
-nonnegative potentials, so quantum simulation reduces to standard
-probabilistic inference.
+fixed linear combination of the partition functions of four positive MRFs,
+so quantum simulation reduces to standard probabilistic inference.
 
 ## Contents
 
