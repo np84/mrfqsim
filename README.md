@@ -48,25 +48,27 @@ installation is needed.
 
 | Paper item | Command (from `experiments/`) | Runtime |
 |---|---|---|
-| Table 2 (state fidelity) | `python3 exp1_textbook.py && python3 exp_csqm_amplitudes.py && python3 build_tables.py` | ~30 min |
-| Table 3 (QUBO/WISH) | `python3 exp_wish_qubo.py && python3 build_wish_table.py` | ~5 min |
+| Table 2 (state fidelity) | `python3 exp1_textbook.py && python3 exp_csqm_amplitudes.py && python3 build_tables.py` | ~5 min |
+| Table 3 (QUBO/WISH) | `python3 exp_wish_qubo.py && python3 build_wish_table.py` | ~4 min |
 | Fig. 2 (phases) | produced by `exp1_textbook.py` | — |
 | Figs. 2 and 3 as printed (from stored data, no recomputation) | `python3 plot_figures.py` | seconds |
-| Fig. 3(a,b) + App. F (100-qubit QAOA) | `python3 exp_qaoa.py` | ~8 h (p=4 dominates) |
-| Fig. 3(c) + Sec. 4.4 (ZNE: sampling + exact pipelines, schedule-length control) | `python3 exp3_mitigation.py` | ~10 min |
-| Negativity numbers (Sec. 4.1) | `python3 exp_negativity.py` | ~2 min |
+| Fig. 3(a,b) + App. F (100-qubit QAOA) | `python3 exp_qaoa.py` | ~2.5 h (p=4 takes ~2 h) |
+| Fig. 3(c) + Sec. 4.4 (ZNE: sampling + exact pipelines, schedule-length control) | `python3 exp3_mitigation.py` | ~5.5 h |
+| Negativity numbers (Sec. 4.1) | `python3 exp_negativity.py` | ~10 s |
 | 4-qubit GHZ timing (Sec. 4.1) | `python3 exp1_ghz4.py` | ~25 min |
-| App. B (model size) | `python3 exp_size.py` | ~1 min |
+| App. B (model size) | `python3 exp_size.py` | seconds |
 | App. G (Shor) + Table A1 | `python3 exp_shor.py && python3 build_shor_table.py` | ~45 min |
-| App. H (GHZ-100) | `python3 exp_ghz100.py` | ~15 min |
-| App. I (budget sensitivity, seed variability) | `python3 exp_sensitivity.py` | ~1 h |
-| App. D (unnormalized amplitude errors), App. F (matched complex-contraction comparison), common-random-number covariances | `python3 exp_extra.py` | ~1 h (part A needs up to 40 GB RAM) |
+| App. H (GHZ-100) | `python3 exp_ghz100.py` | ~11 min |
+| App. I (budget sensitivity, seed variability) | `python3 exp_sensitivity.py` | ~2 h |
+| App. D (unnormalized amplitude errors), App. F (matched complex-contraction comparison), common-random-number covariances | `python3 exp_extra.py` | ~15 min (part A needs up to 40 GB RAM) |
 
 All stochastic components are seeded (seeds in the scripts; see App. I of the
 technical appendix), so every number and figure is reproducible. The
 runtimes above were measured on a 32-core (64-thread) AMD Ryzen
-Threadripper PRO 5975WX workstation with 128 GB RAM and no GPU; only
-`exp_qaoa.py` uses multiprocessing (6 workers). Each script writes its JSON
+Threadripper PRO 5975WX workstation with 128 GB RAM and no GPU, with
+Python 3.14, NumPy 2.3, SciPy 1.18 and Qiskit 2.4, running one script at a
+time with the default number of OpenMP threads. Only `exp_qaoa.py` uses
+multiprocessing (6 workers). Each script writes its JSON
 to `../results/` and figures to `../figures/`; the bundled `results/` files
 are the exact outputs used in the paper.
 
