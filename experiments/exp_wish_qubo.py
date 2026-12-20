@@ -1,7 +1,7 @@
 """qc -> 4 MRFs -> 4 QUBOs -> WISH: bounded-error amplitude reconstruction.
 
 Each of the four strictly positive MRFs of the Hahn-Jordan decomposition is a
-log-linear model whose MAP inference is a QUBO (qugm.qubo). The WISH estimator
+log-linear model whose MAP inference is a QUBO (pxpy_quantum.qubo). The WISH estimator
 (Ermon et al. 2013) estimates the partition function of such a model with a
 constant-factor guarantee using O(N log N) MAP queries under random GF(2)
 (parity) constraints -- each query being a QUBO that a quantum annealer solves
@@ -14,7 +14,7 @@ band of the error-propagation theorem.
 We use an *exact* MAP oracle (enumeration under the random parity constraints)
 so the experiment isolates WISH's statistical constant-factor guarantee from any
 QUBO-solver error; on hardware the oracle is the annealer solving the QUBO. QUBO
-sizes reported below are the genuine qugm.qubo encodings of the four MRFs.
+sizes reported below are the genuine pxpy_quantum.qubo encodings of the four MRFs.
 
 Outputs: results/exp_wish_qubo.json
 """
@@ -25,7 +25,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import (qugm, nat, bell, phase_kickback, ghz,
+from common import (pxpy_quantum, nat, bell, phase_kickback, ghz,
                     true_statevector, index_bitstrings, state_fidelity, RESDIR)
 
 SEED = 11
@@ -110,12 +110,12 @@ def main():
     out = {}
     for cname, qc in CIRCUITS:
         n = qc.num_qubits
-        m = qugm.circuit_to_mrfs(qc, inference="exact")
+        m = pxpy_quantum.circuit_to_mrfs(qc, inference="exact")
         outv = m["output_vars"]
-        # QUBO sizes of the four MRFs (genuine qugm.qubo encodings)
+        # QUBO sizes of the four MRFs (genuine pxpy_quantum.qubo encodings)
         qsz = {}
         for k in KEYS:
-            Q = np.asarray(qugm.qubo(m[k]))
+            Q = np.asarray(pxpy_quantum.qubo(m[k]))
             qsz[k] = {"mrf_vars": int(nat.nvars(m[k])),
                       "mrf_params": int(len(nat.weights(m[k]))),
                       "qubo_vars": int(Q.shape[0]),

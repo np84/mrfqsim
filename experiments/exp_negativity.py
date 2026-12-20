@@ -16,8 +16,8 @@ import json
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import (qugm, nat, TEXTBOOK, true_statevector, index_bitstrings,
-                    RESDIR)
+from common import (pxpy_quantum, nat, TEXTBOOK,
+                    true_statevector, index_bitstrings, RESDIR)
 
 NVARS_LIMIT = 26  # exact-feasible models only
 
@@ -36,7 +36,7 @@ def main():
     res = {}
     for name, qc in TEXTBOOK:
         n = qc.num_qubits
-        m = qugm.circuit_to_mrfs(qc, inference="exact")
+        m = pxpy_quantum.circuit_to_mrfs(qc, inference="exact")
         if int(nat.nvars(m["re_pos"])) > NVARS_LIMIT:
             continue
         out = m["output_vars"]

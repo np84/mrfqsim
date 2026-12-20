@@ -22,7 +22,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import (qugm, nat, TEXTBOOK, true_statevector, all_bitstrings,
+from common import (pxpy_quantum, circuit_amplitude, nat, TEXTBOOK,
+                    true_statevector, all_bitstrings,
                     index_bitstrings, amp_index, state_fidelity,
                     classical_fidelity, total_variation, probs_from_amps,
                     noisy_probs, FIGDIR, RESDIR)
@@ -36,8 +37,8 @@ def reconstruct_mrf(qc, engine, **kw):
     """Full complex statevector via the four-MRF construction."""
     n = qc.num_qubits
     t0 = time.perf_counter()
-    mrfs = qugm.circuit_to_mrfs(qc, inference=engine, seed=SEED, **kw)
-    amps = np.array([qugm.circuit_amplitude(mrfs, b)
+    mrfs = pxpy_quantum.circuit_to_mrfs(qc, inference=engine, seed=SEED, **kw)
+    amps = np.array([circuit_amplitude(mrfs, b)
                      for b in index_bitstrings(n)], dtype=complex)
     return amps, time.perf_counter() - t0
 
@@ -60,7 +61,9 @@ def methods_for(qc, heavy=False):
 
     if not heavy:                       # exact enumeration only when feasible
         M["MRF-Exact"] = amp_method("exact")
-        M["MRF-SQM"] = amp_method("sqm", budget=800)
+        # Chebyshev degree 8, the setting of the paper (pxpy defaults to 16)
+        M["MRF-SQM"] = amp_method("sqm", budget=800,
+                                  engine_opts={"engine_opt": 8})
     M["MRF-JT"] = amp_method("kikuchi", budget=300)
     M["MRF-Gibbs"] = amp_method("gibbs", budget=20000)
     # clique-block AIS: single-site AIS mixes poorly across the hard parity
@@ -93,7 +96,7 @@ def main():
         psi = true_statevector(qc)
         ptrue = np.abs(psi) ** 2
         # decide feasibility of full-enumeration engines from the model size
-        probe = qugm.circuit_to_mrfs(qc, inference="exact")
+        probe = pxpy_quantum.circuit_to_mrfs(qc, inference="exact")
         nv = int(nat.nvars(probe["re_pos"]))
         heavy = nv > EXACT_NVARS_LIMIT
         print(f"\n=== {cname}  (n={qc.num_qubits}, MRF vars={nv}"
@@ -177,8 +180,8 @@ def make_qft_phase():
     qc = dict(TEXTBOOK)["RX-RY-CZ-T"]
     n = qc.num_qubits
     psi = true_statevector(qc)
-    mrfs = qugm.circuit_to_mrfs(qc, inference="exact", seed=SEED)
-    amps = np.array([qugm.circuit_amplitude(mrfs, b)
+    mrfs = pxpy_quantum.circuit_to_mrfs(qc, inference="exact", seed=SEED)
+    amps = np.array([circuit_amplitude(mrfs, b)
                      for b in index_bitstrings(n)], dtype=complex)
     labels = _labels(n)
     x = np.arange(2 ** n)

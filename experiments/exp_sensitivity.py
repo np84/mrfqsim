@@ -18,8 +18,8 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import (qugm, nat, TEXTBOOK, true_statevector, index_bitstrings,
-                    state_fidelity, RESDIR)
+from common import (pxpy_quantum, circuit_amplitude, nat, TEXTBOOK,
+                    true_statevector, index_bitstrings, state_fidelity, RESDIR)
 import exp_csqm_amplitudes as csqm
 
 CIRCUITS = ["Bell", "GHZ-3", "H-S-H", "QFT-3", "RX-RY-CZ-T"]
@@ -43,21 +43,22 @@ FINAL = {"ais_block": {"budget": 256, "temperatures": 200},
 
 def fidelity(qc, engine, seed, **kw):
     nat.seed(seed)
-    mrfs = qugm.circuit_to_mrfs(qc, inference=engine, seed=seed, **kw)
+    mrfs = pxpy_quantum.circuit_to_mrfs(qc, inference=engine, seed=seed, **kw)
     n = qc.num_qubits
-    amps = np.array([qugm.circuit_amplitude(mrfs, b)
+    amps = np.array([circuit_amplitude(mrfs, b)
                      for b in index_bitstrings(n)], dtype=complex)
     return float(state_fidelity(true_statevector(qc), amps))
 
 
 def csqm_fidelity(qc, seed, budget):
-    """Constraint-aware SQM (the Table 2 SQM row) at the given budget."""
-    nat.seed(seed)
-    mrfs = qugm.circuit_to_mrfs(qc, inference="sqm", budget=budget, seed=seed)
+    """Constraint-aware SQM (the Table 2 SQM row, direct version) at the
+    given budget."""
+    mrfs = pxpy_quantum.circuit_to_mrfs(qc, inference="sqm", budget=budget, seed=seed)
     base = {k: csqm.model_constraints(mrfs[k])
             for k in ("re_pos", "re_neg", "im_pos", "im_neg")}
     n = qc.num_qubits
-    amps = np.array([csqm.csqm_amplitude(mrfs, b, base, budget=budget)
+    rng = np.random.default_rng(seed)
+    amps = np.array([csqm.csqm_amplitude(mrfs, b, base, budget=budget, rng=rng)
                      for b in index_bitstrings(n)], dtype=complex)
     return float(state_fidelity(true_statevector(qc), amps))
 

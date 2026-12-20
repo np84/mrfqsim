@@ -32,7 +32,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import (qugm, nat, TEXTBOOK, true_statevector, all_bitstrings,
+from common import (pxpy_quantum, circuit_amplitude, nat, TEXTBOOK,
+                    true_statevector, all_bitstrings,
                     FIGDIR, RESDIR)
 
 EPS0 = 2.0 ** -5            # native leakage rate
@@ -48,13 +49,13 @@ CIRCUITS = ["Bell", "GHZ-3", "H-S-H"]
 
 def amps(qc, eps, engine, seed=None, **kw):
     """Reconstructed amplitude vector at leakage eps with the given engine."""
-    zw = float(np.log(eps))           # qugm's zero_weight is a natural log
+    zw = float(np.log(eps))           # zero_weight is a natural log
     if seed is not None:
         nat.seed(seed)
         kw["seed"] = seed
-    mrfs = qugm.circuit_to_mrfs(qc, inference=engine, zero_weight=zw, **kw)
+    mrfs = pxpy_quantum.circuit_to_mrfs(qc, inference=engine, zero_weight=zw, **kw)
     n = qc.num_qubits
-    return np.array([qugm.circuit_amplitude(mrfs, list(y))
+    return np.array([circuit_amplitude(mrfs, list(y))
                      for y in all_bitstrings(n)], dtype=complex)
 
 

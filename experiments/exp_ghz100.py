@@ -19,7 +19,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import qugm, nat, ghz, RESDIR
+from common import pxpy_quantum, circuit_amplitude, nat, ghz, RESDIR
 
 TRUTH = 2 ** -0.5
 
@@ -27,10 +27,10 @@ TRUTH = 2 ** -0.5
 def jt_row(n):
     qc = ghz(n)
     t0 = time.perf_counter()
-    m = qugm.circuit_to_mrfs(qc, inference="kikuchi", budget=300, seed=7)
-    a0 = qugm.circuit_amplitude(m, [0] * n)
-    a1 = qugm.circuit_amplitude(m, [1] * n)
-    az = qugm.circuit_amplitude(m, [1] + [0] * (n - 1))   # forbidden output
+    m = pxpy_quantum.circuit_to_mrfs(qc, inference="kikuchi", budget=300, seed=7)
+    a0 = circuit_amplitude(m, [0] * n)
+    a1 = circuit_amplitude(m, [1] * n)
+    az = circuit_amplitude(m, [1] + [0] * (n - 1))   # forbidden output
     dt = time.perf_counter() - t0
     return {"n": n, "nvars": int(nat.nvars(m["re_pos"])),
             "err_peak": float(max(abs(a0 - TRUTH), abs(a1 - TRUTH))),
@@ -40,10 +40,10 @@ def jt_row(n):
 def ais_row(n):
     qc = ghz(n)
     t0 = time.perf_counter()
-    m = qugm.circuit_to_mrfs(qc, inference="ais_block", budget=256,
+    m = pxpy_quantum.circuit_to_mrfs(qc, inference="ais_block", budget=256,
                              temperatures=200, seed=7)
-    a0 = qugm.circuit_amplitude(m, [0] * n)
-    a1 = qugm.circuit_amplitude(m, [1] * n)
+    a0 = circuit_amplitude(m, [0] * n)
+    a1 = circuit_amplitude(m, [1] * n)
     dt = time.perf_counter() - t0
     return {"n": n, "a0": float(a0.real), "a1": float(a1.real),
             "err_peak": float(max(abs(a0 - TRUTH), abs(a1 - TRUTH))),

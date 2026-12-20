@@ -19,7 +19,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import qugm, nat, FIGDIR, RESDIR
+from common import pxpy_quantum, nat, FIGDIR, RESDIR
 from qiskit import QuantumCircuit
 
 
@@ -39,7 +39,7 @@ def build(n, g1, g2, seed=0):
 
 def measure(n, g1, g2):
     qc = build(n, g1, g2)
-    m = qugm.circuit_to_mrfs(qc, inference="exact")
+    m = pxpy_quantum.circuit_to_mrfs(qc, inference="exact")
     N = int(nat.nvars(m["re_pos"]))
     D = int(len(np.asarray(nat.weights(m["re_pos"]))))
     return N, D

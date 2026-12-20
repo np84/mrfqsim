@@ -1,27 +1,38 @@
 """Shared utilities for the qsim-MRF experiments.
 
-Imports qugm from the local source checkout and defines the textbook
-circuits, the ground-truth statevector, fidelity metrics, and a noisy
-"hardware surrogate" built only from qiskit.quantum_info (no Aer needed).
+Imports the graphical-model library (pxpy with its add-on pxpy-quantum, both
+on PyPI) and defines the textbook circuits, the ground-truth statevector,
+fidelity metrics, and a noisy "hardware surrogate" built only from
+qiskit.quantum_info (no Aer needed).
 """
 import os
-import sys
 import itertools
 import numpy as np
 
-# local qugm checkout
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "qugm"))
-import qugm            # noqa: E402
-import qugm_native as nat  # noqa: E402
-
-from qiskit import QuantumCircuit            # noqa: E402
-from qiskit.quantum_info import (             # noqa: E402
+import pxpy
+import pxpy_quantum
+from qiskit import QuantumCircuit
+from qiskit.quantum_info import (
     Statevector, DensityMatrix, Kraus, Operator)
+
+nat = pxpy.nat          # the native core: models and inference engines
 
 FIGDIR = os.path.join(os.path.dirname(__file__), "..", "figures")
 RESDIR = os.path.join(os.path.dirname(__file__), "..", "results")
 os.makedirs(FIGDIR, exist_ok=True)
 os.makedirs(RESDIR, exist_ok=True)
+
+
+# ----------------------------------------------------------------------
+# library interface
+# ----------------------------------------------------------------------
+def circuit_amplitude(mrfs, y):
+    """<y|U|x> from the four positive MRFs (Eq. 4): each partition function
+    is taken by the models' engine with only the output variables observed.
+    pxpy-quantum can first fix what follows from y through the zero factors
+    (constraint propagation, its default); the paper evaluates the engines on
+    the unreduced models, so that step is turned off here."""
+    return pxpy_quantum.circuit_amplitude(mrfs, y, propagate=False)
 
 
 # ----------------------------------------------------------------------

@@ -50,7 +50,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import qugm, FIGDIR, RESDIR
+from common import FIGDIR, RESDIR
 from qiskit import QuantumCircuit
 from qiskit.quantum_info import Statevector
 import networkx as nx

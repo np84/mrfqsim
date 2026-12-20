@@ -12,8 +12,10 @@ bounded by machine epsilon times the negativity gamma (Theorem 2).
 import string
 import numpy as np
 
-import qugm
-import qugm_native as nat
+import pxpy
+import pxpy_quantum
+
+nat = pxpy.nat
 
 LET = string.ascii_letters
 KEYS = ("re_pos", "re_neg", "im_pos", "im_neg")
@@ -29,7 +31,7 @@ def _tables(mrf):
         k = len(c)
         block = w[o:o + 2 ** k]
         o += 2 ** k
-        # qugm state index: sum_i x_{c[i]} << i  -> axis order c[0] fastest
+        # pxpy state index: sum_i x_{c[i]} << i  -> axis order c[0] fastest
         T = np.exp(block).reshape([2] * k, order="F")
         out.append((c, T))
     assert o == len(w)
@@ -119,8 +121,8 @@ class HJContractor:
     those two bits free returns all four partition functions at once."""
 
     def __init__(self, qc, input_state=None):
-        self.m = qugm.circuit_to_mrfs(qc, input_state=input_state,
-                                      inference="exact")
+        self.m = pxpy_quantum.circuit_to_mrfs(
+            qc, input_state=input_state, inference="exact")
         self.out = [int(v) for v in self.m["output_vars"]]
         self.tabs = {k: _tables(self.m[k]) for k in KEYS}
         self.nvars = int(nat.nvars(self.m["re_pos"]))

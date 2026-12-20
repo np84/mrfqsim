@@ -22,8 +22,8 @@ import multiprocessing as mp
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import (qugm, nat, TEXTBOOK, true_statevector, index_bitstrings,
-                    RESDIR)
+from common import (pxpy_quantum, circuit_amplitude, nat, TEXTBOOK,
+                    true_statevector, index_bitstrings, RESDIR)
 
 LET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 SEED = 7
@@ -247,12 +247,12 @@ def _cond_Z(model, out, y):
 def _four_Z(qc, seeds, **kw):
     """Four AIS partition functions per output; seeds = one per model."""
     if len(set(seeds)) == 1:
-        m = qugm.circuit_to_mrfs(qc, seed=seeds[0], **kw)
+        m = pxpy_quantum.circuit_to_mrfs(qc, seed=seeds[0], **kw)
         models = {k: m[k] for k in KEYS}; out = m["output_vars"]
     else:
         models = {}
         for k, s in zip(KEYS, seeds):
-            m = qugm.circuit_to_mrfs(qc, seed=s, **kw)
+            m = pxpy_quantum.circuit_to_mrfs(qc, seed=s, **kw)
             models[k] = m[k]; out = m["output_vars"]
     n = qc.num_qubits
     return np.array([[_cond_Z(models[k], out, y) for k in KEYS]
@@ -282,7 +282,7 @@ def part_B():
     exact = {}
     for c in names:
         qc = dict(B_CIRCUITS())[c]
-        m = qugm.circuit_to_mrfs(qc, inference="exact")
+        m = pxpy_quantum.circuit_to_mrfs(qc, inference="exact")
         exact[c] = np.array([[_cond_Z(m[k], m["output_vars"], y) for k in KEYS]
                              for y in index_bitstrings(qc.num_qubits)])
     jobs = [(c, mode, r) for c in names for mode in ("crn", "ind") for r in range(R_B)]
@@ -332,12 +332,12 @@ def _c_job(args):
     cname, ename = args
     qc = dict(TEXTBOOK)[cname]
     eng, kw = ENGINES[ename]
-    probe = qugm.circuit_to_mrfs(qc, inference="exact")
+    probe = pxpy_quantum.circuit_to_mrfs(qc, inference="exact")
     if ename == "MRF-Exact" and int(nat.nvars(probe["re_pos"])) > 26:
         return cname, ename, None
     nat.seed(SEED)
-    m = qugm.circuit_to_mrfs(qc, inference=eng, seed=SEED, **kw)
-    amps = np.array([qugm.circuit_amplitude(m, y)
+    m = pxpy_quantum.circuit_to_mrfs(qc, inference=eng, seed=SEED, **kw)
+    amps = np.array([circuit_amplitude(m, y)
                      for y in index_bitstrings(qc.num_qubits)])
     psi = true_statevector(qc)
     err = np.abs(amps - psi)

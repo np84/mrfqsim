@@ -11,7 +11,7 @@ import json
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
-from common import (qugm, nat, ghz, true_statevector, index_bitstrings,
+from common import (pxpy_quantum, nat, ghz, true_statevector, index_bitstrings,
                     state_fidelity, classical_fidelity, total_variation, RESDIR)
 import exp1_textbook as E
 
@@ -22,7 +22,7 @@ def main():
     qc = ghz(4)
     psi = true_statevector(qc)
     ptrue = np.abs(psi) ** 2
-    probe = qugm.circuit_to_mrfs(qc, inference="exact")
+    probe = pxpy_quantum.circuit_to_mrfs(qc, inference="exact")
     nv = int(nat.nvars(probe["re_pos"]))
     print(f"GHZ-4 MRF vars={nv}; forcing exact (heavy=False)", flush=True)
     M = E.methods_for(qc, heavy=False)        # force exact + SQM
